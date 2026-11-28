@@ -262,6 +262,14 @@ export function loadPendingAttempts(): QuizAttempt[] {
   }
 }
 
+export function clearPendingAttempts(): void {
+  try {
+    localStorage.removeItem(PENDING_SYNC_KEY);
+  } catch {
+    // Ignore
+  }
+}
+
 export async function checkIsTeacherUser(user: User | null): Promise<boolean> {
   if (!user) return false;
   const normalizedEmail = user.email?.toLowerCase() || '';
@@ -370,6 +378,30 @@ export async function deleteTeacherSubmissionsBatch(submissionIds: string[]): Pr
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, 'submissions');
   }
+}
+
+async function deleteAllDocsInCollection(collectionName: 'submissions' | 'savedExams'): Promise<void> {
+  const CHUNK_SIZE = 450;
+  try {
+    const snapshot = await getDocs(collection(db, collectionName));
+    if (snapshot.empty) return;
+    const refs = snapshot.docs.map((d) => d.ref);
+    for (let i = 0; i < refs.length; i += CHUNK_SIZE) {
+      const chunk = refs.slice(i, i + CHUNK_SIZE);
+      const batch = writeBatch(db);
+      for (const ref of chunk) {
+        batch.delete(ref);
+      }
+      await batch.commit();
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, collectionName);
+  }
+}
+
+export async function clearAllCloudExamData(): Promise<void> {
+  await deleteAllDocsInCollection('submissions');
+  await deleteAllDocsInCollection('savedExams');
 }
 
 export async function saveExamToCloudArchive(

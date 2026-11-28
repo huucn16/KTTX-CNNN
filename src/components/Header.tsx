@@ -1,6 +1,6 @@
 import React from 'react';
 import { User } from 'firebase/auth';
-import { LogIn, LogOut, UserCircle2, UserPlus } from 'lucide-react';
+import { Lock, LogIn, LogOut, UserCircle2, UserPlus } from 'lucide-react';
 import { AppView, IssuedAccount } from '../types/quiz';
 
 interface HeaderProps {
@@ -56,13 +56,18 @@ export const Header: React.FC<HeaderProps> = ({
     ? `HS · ${issuedProfile.studentClass}`
     : 'Học sinh';
 
+  const isLoggedIn = Boolean(user);
+
   return (
     <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-sm no-print">
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
         <button
           type="button"
+          disabled={!isLoggedIn}
           onClick={() => onNavigate('home')}
-          className="font-display text-base sm:text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 hover:text-emerald-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
+          className={`font-display text-base sm:text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 ${
+            isLoggedIn ? 'hover:text-emerald-700' : 'cursor-not-allowed'
+          }`}
         >
           GVBM: Trần Văn Hữu
         </button>
@@ -74,14 +79,19 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 key={item.id}
                 type="button"
+                disabled={!isLoggedIn}
+                title={!isLoggedIn ? 'Vui lòng đăng nhập để sử dụng thanh điều hướng' : undefined}
                 onClick={() => onNavigate(item.id)}
-                className={`relative py-1 text-sm font-medium whitespace-nowrap shrink-0 transition-colors focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-emerald-700 ${
-                  isActive
+                className={`relative inline-flex items-center gap-1 py-1 text-sm font-medium whitespace-nowrap shrink-0 transition-colors focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-emerald-700 ${
+                  !isLoggedIn
+                    ? 'cursor-not-allowed text-slate-400 opacity-65'
+                    : isActive
                     ? 'text-emerald-800 after:absolute after:inset-x-0 after:-bottom-1 after:h-0.5 after:bg-emerald-700'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                {item.label}
+                {!isLoggedIn && <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />}
+                <span>{item.label}</span>
               </button>
             );
           })}
@@ -168,12 +178,19 @@ export const Header: React.FC<HeaderProps> = ({
             <button
               key={item.id}
               type="button"
+              disabled={!isLoggedIn}
+              title={!isLoggedIn ? 'Vui lòng đăng nhập để sử dụng thanh điều hướng' : undefined}
               onClick={() => onNavigate(item.id)}
-              className={`whitespace-nowrap shrink-0 py-0.5 transition-colors ${
-                isActive ? 'text-emerald-800 font-semibold underline underline-offset-4' : 'text-slate-600'
+              className={`inline-flex items-center gap-1 whitespace-nowrap shrink-0 py-0.5 transition-colors ${
+                !isLoggedIn
+                  ? 'cursor-not-allowed text-slate-400 opacity-65'
+                  : isActive
+                  ? 'text-emerald-800 font-semibold underline underline-offset-4'
+                  : 'text-slate-600'
               }`}
             >
-              {item.label}
+              {!isLoggedIn && <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />}
+              <span>{item.label}</span>
             </button>
           );
         })}

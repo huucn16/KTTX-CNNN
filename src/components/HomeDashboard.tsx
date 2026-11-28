@@ -4,7 +4,8 @@ import {
   BookOpen,
   CheckCircle2,
   GraduationCap,
-  Play,
+  Lock,
+  LogIn,
   QrCode,
   Shuffle,
   UserCheck,
@@ -27,9 +28,11 @@ interface HomeDashboardProps {
   studentClass: string;
   completedTimedTitles?: string[];
   isTeacherAuthorized?: boolean;
+  isSignedIn?: boolean;
   examControl?: ExamControlState | null;
   onEndExam?: (targetClass: string, note: string) => Promise<void>;
   onReopenExam?: () => Promise<void>;
+  onOpenLogin?: () => void;
   onStudentNameChange: (name: string) => void;
   onStudentClassChange: (studentClass: string) => void;
   onStartQuiz: (config: QuizConfig) => void;
@@ -69,9 +72,11 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   studentClass,
   completedTimedTitles = [],
   isTeacherAuthorized = false,
+  isSignedIn = false,
   examControl = null,
   onEndExam,
   onReopenExam,
+  onOpenLogin,
   onStudentNameChange,
   onStudentClassChange,
   onStartQuiz,
@@ -83,10 +88,6 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   const completedTitleSet = useMemo(
     () => new Set(completedTimedTitles.map((t) => normalizeIdentityKey(t))),
     [completedTimedTitles]
-  );
-
-  const isQuick15MinDone = completedTitleSet.has(
-    normalizeIdentityKey(`Kiểm tra 15 phút · Tổng hợp ${selectedGrade}`)
   );
 
   const nameInputRef = useRef<HTMLInputElement>(null);
@@ -109,6 +110,10 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   const hasMissingStudentInfo = isNameMissing || isClassMissing;
 
   const tryStartQuiz = (config: Omit<QuizConfig, 'studentName' | 'studentClass'>) => {
+    if (!isSignedIn) {
+      onOpenLogin?.();
+      return;
+    }
     const trimmedName = studentName.trim();
     const trimmedClass = studentClass.trim();
 
@@ -173,6 +178,10 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
     topic: TopicInfo,
     examNumber: 1 | 2 | 3 | 4 | 5
   ) => {
+    if (!isSignedIn) {
+      onOpenLogin?.();
+      return;
+    }
     setQrTarget({
       title: `${topic.shortTitle} · Đề ${examNumber}`,
       meta: `${topic.grade} · 10 câu (4 Nhận biết · 3 Thông hiểu · 3 Vận dụng) · 15 phút`,
@@ -183,6 +192,10 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   };
 
   const handleOpenChapterMixedQr = (topic: TopicInfo) => {
+    if (!isSignedIn) {
+      onOpenLogin?.();
+      return;
+    }
     setQrTarget({
       title: `${topic.shortTitle} · Đề trộn ngẫu nhiên`,
       meta: `${topic.grade} · Bốc ngẫu nhiên 10/50 câu (4 NB · 3 TH · 3 VD) · 15 phút`,
@@ -194,6 +207,10 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   };
 
   const handleStartQuick15Min = (shuffleMode: ShuffleMode = 'ca-hai') => {
+    if (!isSignedIn) {
+      onOpenLogin?.();
+      return;
+    }
     const { shuffleQuestions, shuffleOptions } = shuffleModeToFlags(shuffleMode);
     tryStartQuiz({
       title: `Kiểm tra 15 phút · Tổng hợp ${selectedGrade}`,
@@ -210,6 +227,10 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   };
 
   const handleOpenQuick15MinQr = () => {
+    if (!isSignedIn) {
+      onOpenLogin?.();
+      return;
+    }
     const gradeSlug = getGradeSlug(selectedGrade);
     setQrTarget({
       title: `Kiểm tra 15 phút · Đề trộn ${selectedGrade}`,
@@ -275,8 +296,29 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           </div>
 
           <div className="space-y-3">
+            {!isSignedIn && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-xs text-amber-950">
+                <div className="flex items-center gap-2">
+                  <Lock className="h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
+                  <span className="font-medium">
+                    Chưa đăng nhập: không thể thao tác làm bài, lấy mã QR hoặc giao đề kiểm tra.
+                  </span>
+                </div>
+                {onOpenLogin && (
+                  <button
+                    type="button"
+                    onClick={onOpenLogin}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 transition-colors"
+                  >
+                    <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Đăng nhập để mở khóa</span>
+                  </button>
+                )}
+              </div>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
-              <div className="sm:col-span-5">
+              <div className="sm:col-span-6">
                 <label
                   htmlFor="student-name-input"
                   className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-slate-700"
@@ -290,15 +332,18 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                   id="student-name-input"
                   type="text"
                   required
+                  disabled={!isSignedIn}
                   aria-required="true"
                   aria-invalid={attemptedStart && isNameMissing}
                   value={studentName}
                   onChange={(e) => onStudentNameChange(e.target.value)}
-                  placeholder="Ví dụ: Nguyễn Minh Anh"
-                  className={`w-full rounded-lg border bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 ${
-                    attemptedStart && isNameMissing
-                      ? 'border-rose-500 focus:border-rose-600 focus:ring-rose-500/15'
-                      : 'border-slate-300 focus:border-emerald-700 focus:ring-emerald-700/15'
+                  placeholder={isSignedIn ? 'Ví dụ: Nguyễn Minh Anh' : 'Vui lòng đăng nhập để nhập'}
+                  className={`w-full rounded-lg border px-3.5 py-2.5 text-sm placeholder:text-slate-400 focus:outline-none focus:ring-2 ${
+                    !isSignedIn
+                      ? 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400'
+                      : attemptedStart && isNameMissing
+                      ? 'border-rose-500 bg-white text-slate-900 focus:border-rose-600 focus:ring-rose-500/15'
+                      : 'border-slate-300 bg-white text-slate-900 focus:border-emerald-700 focus:ring-emerald-700/15'
                   }`}
                 />
               </div>
@@ -317,49 +362,49 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                   id="student-class-input"
                   type="text"
                   required
+                  disabled={!isSignedIn}
                   aria-required="true"
                   aria-invalid={attemptedStart && isClassMissing}
                   value={studentClass}
                   onChange={(e) => onStudentClassChange(e.target.value)}
-                  placeholder="VD: 11A2"
-                  className={`w-full rounded-lg border bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 ${
-                    attemptedStart && isClassMissing
-                      ? 'border-rose-500 focus:border-rose-600 focus:ring-rose-500/15'
-                      : 'border-slate-300 focus:border-emerald-700 focus:ring-emerald-700/15'
+                  placeholder={isSignedIn ? 'VD: 11A2' : 'Đã khóa'}
+                  className={`w-full rounded-lg border px-3.5 py-2.5 text-sm placeholder:text-slate-400 focus:outline-none focus:ring-2 ${
+                    !isSignedIn
+                      ? 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400'
+                      : attemptedStart && isClassMissing
+                      ? 'border-rose-500 bg-white text-slate-900 focus:border-rose-600 focus:ring-rose-500/15'
+                      : 'border-slate-300 bg-white text-slate-900 focus:border-emerald-700 focus:ring-emerald-700/15'
                   }`}
                 />
               </div>
 
-              <div className="sm:col-span-4 flex items-center gap-2">
+              <div className="sm:col-span-3 flex items-center">
                 <button
                   type="button"
-                  onClick={() => handleStartQuick15Min('ca-hai')}
-                  className={`flex-1 inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold whitespace-nowrap transition-colors ${
-                    isQuick15MinDone
-                      ? 'border border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100'
-                      : 'bg-emerald-700 text-white hover:bg-emerald-800'
+                  disabled={!isSignedIn}
+                  onClick={handleOpenQuick15MinQr}
+                  title={
+                    !isSignedIn
+                      ? 'Vui lòng đăng nhập để thao tác trên đề'
+                      : `Giao đề trộn 15 phút (${selectedGrade}) qua mã QR`
+                  }
+                  className={`w-full inline-flex items-center justify-center gap-1.5 rounded-lg border px-3.5 py-2.5 text-sm font-semibold whitespace-nowrap transition-colors ${
+                    !isSignedIn
+                      ? 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400'
+                      : 'border-emerald-700 bg-emerald-50 text-emerald-900 hover:bg-emerald-100'
                   }`}
                 >
-                  {isQuick15MinDone ? (
-                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" />
+                  {!isSignedIn ? (
+                    <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   ) : (
-                    <Play className="h-4 w-4 shrink-0" />
+                    <QrCode className="h-4 w-4 shrink-0" />
                   )}
-                  <span>{isQuick15MinDone ? 'Đã làm đề 15 phút' : 'Làm đề 15 phút'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleOpenQuick15MinQr}
-                  title={`Giao đề trộn 15 phút (${selectedGrade}) qua mã QR`}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-emerald-700 bg-emerald-50 px-3 py-2.5 text-xs font-semibold text-emerald-900 whitespace-nowrap shrink-0 hover:bg-emerald-100 transition-colors"
-                >
-                  <QrCode className="h-4 w-4 shrink-0" />
                   <span>QR trộn đề</span>
                 </button>
               </div>
             </div>
 
-            {attemptedStart && hasMissingStudentInfo ? (
+            {attemptedStart && hasMissingStudentInfo && isSignedIn ? (
               <p
                 role="alert"
                 className="flex items-center gap-1.5 text-xs font-medium text-rose-700"
@@ -371,7 +416,9 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               </p>
             ) : (
               <p className="text-xs text-slate-500">
-                Học sinh chỉ cần nhập Họ và tên và Lớp để làm bài ngay, không cần đăng nhập tài khoản.
+                {isSignedIn
+                  ? 'Nhập Họ và tên và Lớp để làm bài theo từng đề hoặc mở mã QR giao đề cho học sinh.'
+                  : 'Đăng nhập tài khoản để mở khóa thao tác trên bộ đề và mã QR giao đề.'}
               </p>
             )}
           </div>
@@ -498,33 +545,53 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                         >
                           <button
                             type="button"
-                            disabled={count === 0}
+                            disabled={!isSignedIn || count === 0}
                             onClick={() => handleStartChapterExam(topic, examNum, 'ca-hai')}
                             title={
-                              isDone
+                              !isSignedIn
+                                ? 'Vui lòng đăng nhập để thao tác trên đề'
+                                : isDone
                                 ? `${topic.code} · Đề ${examNum} (Bạn đã hoàn thành đề này · bấm để xem lại)`
                                 : `Làm ${topic.code} · Đề ${examNum} (${count} câu · 15 phút)`
                             }
-                            className={`inline-flex min-h-[38px] items-center justify-center gap-1 px-2 py-2 text-xs font-semibold whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-emerald-700 disabled:opacity-40 transition-colors ${
-                              isDone
-                                ? 'bg-emerald-50 text-emerald-900 hover:bg-emerald-100'
-                                : 'bg-slate-50/80 text-slate-800 hover:bg-emerald-700 hover:text-white'
+                            className={`inline-flex min-h-[38px] items-center justify-center gap-1 px-2 py-2 text-xs font-semibold whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-emerald-700 transition-colors ${
+                              !isSignedIn
+                                ? 'cursor-not-allowed bg-slate-100 text-slate-400 opacity-75'
+                                : isDone
+                                ? 'bg-emerald-50 text-emerald-900 hover:bg-emerald-100 disabled:opacity-40'
+                                : 'bg-slate-50/80 text-slate-800 hover:bg-emerald-700 hover:text-white disabled:opacity-40'
                             }`}
                           >
-                            {isDone && (
-                              <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-700" aria-hidden="true" />
+                            {!isSignedIn ? (
+                              <Lock className="h-3 w-3 shrink-0 text-slate-400" aria-hidden="true" />
+                            ) : (
+                              isDone && (
+                                <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-700" aria-hidden="true" />
+                              )
                             )}
                             <span>Đề {examNum}</span>
                           </button>
                           <button
                             type="button"
-                            disabled={count === 0}
+                            disabled={!isSignedIn || count === 0}
                             onClick={() => handleOpenChapterExamQr(topic, examNum)}
-                            title={`Lấy mã QR giao ${topic.code} · Đề ${examNum} (có tùy chọn trộn đề)`}
+                            title={
+                              !isSignedIn
+                                ? 'Vui lòng đăng nhập để thao tác trên đề'
+                                : `Lấy mã QR giao ${topic.code} · Đề ${examNum} (có tùy chọn trộn đề)`
+                            }
                             aria-label={`Mã QR giao ${topic.code} Đề ${examNum}`}
-                            className="inline-flex min-h-[30px] items-center justify-center gap-1 border-t border-slate-200 bg-white px-2 py-1.5 text-[11px] font-medium text-emerald-800 whitespace-nowrap shrink-0 hover:bg-emerald-50 focus-visible:outline-2 focus-visible:outline-emerald-700 disabled:opacity-40 transition-colors"
+                            className={`inline-flex min-h-[30px] items-center justify-center gap-1 border-t border-slate-200 px-2 py-1.5 text-[11px] font-medium whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-emerald-700 transition-colors ${
+                              !isSignedIn
+                                ? 'cursor-not-allowed bg-slate-50 text-slate-400 opacity-75'
+                                : 'bg-white text-emerald-800 hover:bg-emerald-50 disabled:opacity-40'
+                            }`}
                           >
-                            <QrCode className="h-3 w-3 shrink-0" />
+                            {!isSignedIn ? (
+                              <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />
+                            ) : (
+                              <QrCode className="h-3 w-3 shrink-0" />
+                            )}
                             <span>Mã QR</span>
                           </button>
                         </div>
@@ -545,24 +612,42 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                         <div className="flex items-center gap-1.5">
                           <button
                             type="button"
+                            disabled={!isSignedIn}
+                            title={!isSignedIn ? 'Vui lòng đăng nhập để thao tác trên đề' : undefined}
                             onClick={() => handleStartChapterMixedExam(topic, 'ca-hai')}
                             className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                              isMixDone
+                              !isSignedIn
+                                ? 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400 opacity-75'
+                                : isMixDone
                                 ? 'border-emerald-300 bg-emerald-100 text-emerald-900 hover:bg-emerald-200/70'
                                 : 'border-slate-300 bg-white text-slate-800 hover:bg-slate-50'
                             }`}
                           >
-                            {isMixDone && (
-                              <CheckCircle2 className="h-3 w-3 shrink-0 text-emerald-700" aria-hidden="true" />
+                            {!isSignedIn ? (
+                              <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />
+                            ) : (
+                              isMixDone && (
+                                <CheckCircle2 className="h-3 w-3 shrink-0 text-emerald-700" aria-hidden="true" />
+                              )
                             )}
                             <span>{isMixDone ? 'Đã làm đề trộn' : 'Làm đề trộn'}</span>
                           </button>
                           <button
                             type="button"
+                            disabled={!isSignedIn}
+                            title={!isSignedIn ? 'Vui lòng đăng nhập để thao tác trên đề' : undefined}
                             onClick={() => handleOpenChapterMixedQr(topic)}
-                            className="inline-flex items-center gap-1 rounded-md bg-emerald-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-800 transition-colors"
+                            className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                              !isSignedIn
+                                ? 'cursor-not-allowed border border-slate-200 bg-slate-100 text-slate-400 opacity-75'
+                                : 'bg-emerald-700 text-white hover:bg-emerald-800'
+                            }`}
                           >
-                            <QrCode className="h-3 w-3 shrink-0" />
+                            {!isSignedIn ? (
+                              <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />
+                            ) : (
+                              <QrCode className="h-3 w-3 shrink-0" />
+                            )}
                             <span>Giao QR trộn đề</span>
                           </button>
                         </div>
@@ -577,11 +662,13 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
       </section>
 
       <QrAssignModal
-        target={qrTarget}
+        target={isSignedIn ? qrTarget : null}
         isTeacherAuthorized={isTeacherAuthorized}
+        isSignedIn={isSignedIn}
         examControl={examControl}
         onEndExam={onEndExam}
         onReopenExam={onReopenExam}
+        onOpenLogin={onOpenLogin}
         onClose={() => setQrTarget(null)}
       />
     </main>

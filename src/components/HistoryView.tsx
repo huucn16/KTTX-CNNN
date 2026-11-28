@@ -42,7 +42,7 @@ interface HistoryViewProps {
   onRemoveSavedExam: (attemptId: string) => Promise<void>;
   onRetrySyncAttempt: (attempt: QuizAttempt) => void;
   onDeleteSyncedAttempt: (attemptId: string) => Promise<void>;
-  onClearHistory: () => void;
+  onClearHistory: () => Promise<void> | void;
   onStartQuickQuiz: () => void;
 }
 
@@ -77,11 +77,12 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
   onClearHistory,
   onStartQuickQuiz,
 }) => {
-  const [confirmClear, setConfirmClear] = useState(false);
+  const [clearingHistory, setClearingHistory] = useState(false);
   const [showEndExamModal, setShowEndExamModal] = useState(false);
   const [endTargetClass, setEndTargetClass] = useState<string>('all');
   const [endNote, setEndNote] = useState('Giáo viên đã kết thúc bài thi trước giờ quy định.');
   const [examActionPending, setExamActionPending] = useState(false);
+  const [endExamError, setEndExamError] = useState('');
 
   const [viewFilter, setViewFilter] = useState<'all' | 'saved'>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -165,7 +166,8 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
 
   const handleConfirmEndExam = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isTeacherAuthorized) {
+    setEndExamError('');
+    if (!isTeacherAuthorized && !teacherUser) {
       if (onOpenLogin) {
         setShowEndExamModal(false);
         onOpenLogin();
@@ -183,13 +185,19 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
     try {
       await onEndExam(endTargetClass, endNote);
       setShowEndExamModal(false);
+    } catch (err) {
+      setEndExamError(
+        err instanceof Error
+          ? err.message
+          : 'Không thể cập nhật trạng thái kết thúc bài thi. Vui lòng thử lại.'
+      );
     } finally {
       setExamActionPending(false);
     }
   };
 
   const handleReopenExamClick = async () => {
-    if (!isTeacherAuthorized) {
+    if (!isTeacherAuthorized && !teacherUser) {
       if (onOpenLogin) {
         onOpenLogin();
         return;
@@ -205,6 +213,8 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
     setExamActionPending(true);
     try {
       await onReopenExam();
+    } catch {
+      // Error surfaced via teacherError banner in HistoryView
     } finally {
       setExamActionPending(false);
     }
@@ -324,6 +334,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
               onClick={() => {
                 setEndTargetClass('all');
                 setEndNote('Giáo viên đã kết thúc bài thi trước giờ quy định.');
+                setEndExamError('');
                 setShowEndExamModal(true);
               }}
               className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white whitespace-nowrap hover:bg-rose-700 disabled:opacity-50 transition-colors"
@@ -333,39 +344,23 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
             </button>
           )}
 
-          {attempts.length > 0 && (
-            <div>
-              {!confirmClear ? (
-                <button
-                  type="button"
-                  onClick={() => setConfirmClear(true)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-rose-700 whitespace-nowrap hover:bg-rose-50 transition-colors"
-                >
-                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Xóa lịch sử máy này</span>
-                </button>
-              ) : (
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onClearHistory();
-                      setConfirmClear(false);
-                    }}
-                    className="rounded-lg bg-rose-600 px-3 py-2 text-xs font-semibold text-white hover:bg-rose-700"
-                  >
-                    Xác nhận xóa
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmClear(false)}
-                    className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                  >
-                    Hủy
-                  </button>
-                </div>
-              )}
-            </div>
+          {(attempts.length > 0 || savedExams.length > 0) && (
+            <button
+              type="button"
+              disabled={clearingHistory}
+              onClick={async () => {
+                setClearingHistory(true);
+                try {
+                  await onClearHistory();
+                } finally {
+                  setClearingHistory(false);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 whitespace-nowrap hover:bg-rose-100 disabled:opacity-50 transition-colors"
+            >
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{clearingHistory ? 'Đang xóa tất cả...' : 'Xóa lịch sử'}</span>
+            </button>
           )}
         </div>
       </div>
@@ -502,7 +497,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
             onClick={onStartQuickQuiz}
             className="mt-5 inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800 transition-colors"
           >
-            <span>Làm bài kiểm tra 15 phút ngay</span>
+            <span>Về trang Đề kiểm tra</span>
             <ArrowRight className="h-4 w-4" aria-hidden="true" />
           </button>
         </section>
@@ -909,11 +904,19 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                 />
               </div>
 
-              {!isTeacherAuthorized && (
+              {!isTeacherAuthorized && !teacherUser && (
                 <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900">
-                  {teacherUser
-                    ? `Tài khoản hiện tại (${teacherUser.displayName || teacherUser.email}) chưa có quyền Giáo viên/Admin. Bấm bên dưới để đổi sang tài khoản Giáo viên hoặc Admin.`
-                    : 'Chỉ tài khoản Giáo viên hoặc Admin được phép kết thúc bài thi. Vui lòng đăng nhập khi xác nhận.'}
+                  Chỉ tài khoản Giáo viên hoặc Admin được phép kết thúc bài thi. Vui lòng đăng nhập
+                  khi xác nhận.
+                </p>
+              )}
+
+              {endExamError && (
+                <p
+                  role="alert"
+                  className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800"
+                >
+                  {endExamError}
                 </p>
               )}
 
@@ -930,15 +933,17 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                   disabled={examActionPending}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
                 >
-                  {!isTeacherAuthorized && <LogIn className="h-3.5 w-3.5" aria-hidden="true" />}
+                  {!isTeacherAuthorized && !teacherUser ? (
+                    <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
+                  ) : (
+                    <StopCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
                   <span>
                     {examActionPending
                       ? 'Đang xử lý...'
-                      : isTeacherAuthorized
-                      ? 'Xác nhận kết thúc bài thi'
-                      : teacherUser
-                      ? 'Đổi tài khoản GV / Admin'
-                      : 'Đăng nhập & Kết thúc bài thi'}
+                      : !isTeacherAuthorized && !teacherUser
+                      ? 'Đăng nhập & Đồng ý'
+                      : 'Đồng ý'}
                   </span>
                 </button>
               </div>

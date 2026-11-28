@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertCircle,
   Check,
+  CheckCircle2,
   Copy,
   Download,
   GraduationCap,
@@ -26,9 +28,11 @@ export interface QrShareTarget {
 interface QrAssignModalProps {
   target: QrShareTarget | null;
   isTeacherAuthorized?: boolean;
+  isSignedIn?: boolean;
   examControl?: ExamControlState | null;
   onEndExam?: (targetClass: string, note: string) => Promise<void>;
   onReopenExam?: () => Promise<void>;
+  onOpenLogin?: () => void;
   onClose: () => void;
 }
 
@@ -58,9 +62,11 @@ const SHUFFLE_OPTIONS: { value: ShuffleMode; label: string; hint: string }[] = [
 export const QrAssignModal: React.FC<QrAssignModalProps> = ({
   target,
   isTeacherAuthorized = false,
+  isSignedIn = false,
   examControl = null,
   onEndExam,
   onReopenExam,
+  onOpenLogin,
   onClose,
 }) => {
   const [presetClass, setPresetClass] = useState('');
@@ -68,11 +74,22 @@ export const QrAssignModal: React.FC<QrAssignModalProps> = ({
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [copied, setCopied] = useState(false);
   const [examActionPending, setExamActionPending] = useState(false);
+  const [showEndExamDialog, setShowEndExamDialog] = useState(false);
+  const [endTargetClass, setEndTargetClass] = useState('all');
+  const [endNote, setEndNote] = useState('Giáo viên đã kết thúc bài thi trước giờ quy định.');
+  const [endExamError, setEndExamError] = useState('');
+  const [endSuccessSummary, setEndSuccessSummary] = useState<{
+    targetClass: string;
+    note: string;
+  } | null>(null);
 
   useEffect(() => {
     if (target) {
       setShuffleMode('ca-hai');
       setExamActionPending(false);
+      setShowEndExamDialog(false);
+      setEndExamError('');
+      setEndSuccessSummary(null);
     }
   }, [target]);
 
@@ -290,7 +307,7 @@ export const QrAssignModal: React.FC<QrAssignModalProps> = ({
           </div>
         </div>
 
-        {isTeacherAuthorized && (onEndExam || onReopenExam) && (
+        {(isTeacherAuthorized || isSignedIn) && (onEndExam || onReopenExam) && (
           <div className="flex flex-col gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="text-xs text-slate-700">
               <p className="font-semibold text-slate-900">
@@ -301,6 +318,11 @@ export const QrAssignModal: React.FC<QrAssignModalProps> = ({
                   ? `Đang tạm kết thúc (${examControl.targetClass === 'all' ? 'Tất cả lớp' : `Lớp ${examControl.targetClass}`}).`
                   : `Thu bài ngay lập tức đối với ${presetClass.trim() ? `lớp ${presetClass.trim()}` : 'tất cả các lớp đang thi'}.`}
               </p>
+              {endExamError && !showEndExamDialog && (
+                <p role="alert" className="mt-1 text-[11px] font-medium text-rose-700">
+                  {endExamError}
+                </p>
+              )}
             </div>
             {examControl?.status === 'ended' ? (
               onReopenExam && (
@@ -308,9 +330,17 @@ export const QrAssignModal: React.FC<QrAssignModalProps> = ({
                   type="button"
                   disabled={examActionPending}
                   onClick={async () => {
+                    setEndExamError('');
                     setExamActionPending(true);
                     try {
                       await onReopenExam();
+                      setEndSuccessSummary(null);
+                    } catch (err) {
+                      setEndExamError(
+                        err instanceof Error
+                          ? err.message
+                          : 'Không thể mở lại bài thi mới. Vui lòng thử lại.'
+                      );
                     } finally {
                       setExamActionPending(false);
                     }
@@ -326,16 +356,11 @@ export const QrAssignModal: React.FC<QrAssignModalProps> = ({
                 <button
                   type="button"
                   disabled={examActionPending}
-                  onClick={async () => {
-                    setExamActionPending(true);
-                    try {
-                      await onEndExam(
-                        presetClass.trim() || 'all',
-                        'Giáo viên đã kết thúc bài thi trước giờ quy định.'
-                      );
-                    } finally {
-                      setExamActionPending(false);
-                    }
+                  onClick={() => {
+                    setEndTargetClass(presetClass.trim() || 'all');
+                    setEndNote('Giáo viên đã kết thúc bài thi trước giờ quy định.');
+                    setEndExamError('');
+                    setShowEndExamDialog(true);
                   }}
                   className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-rose-600 px-3 py-2 text-xs font-semibold text-white whitespace-nowrap shrink-0 hover:bg-rose-700 disabled:opacity-50 transition-colors"
                 >
@@ -380,6 +405,187 @@ export const QrAssignModal: React.FC<QrAssignModalProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Confirmation Dialog when clicking Kết thúc ngay */}
+      {showEndExamDialog && onEndExam && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="qr-end-exam-title"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-xs"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-100 text-rose-700">
+                  <StopCircle className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <div>
+                  <h3 id="qr-end-exam-title" className="font-display text-lg font-bold text-slate-900">
+                    Kết thúc bài thi sớm?
+                  </h3>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                    Hệ thống sẽ lập tức thu bài trên các thiết bị học sinh đang thi và khóa mở
+                    lượt thi mới cho đến khi bạn bấm Mở lại.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={examActionPending}
+                onClick={() => setShowEndExamDialog(false)}
+                aria-label="Đóng hộp thoại kết thúc bài thi"
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-40"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!isTeacherAuthorized && !isSignedIn && onOpenLogin) {
+                  setShowEndExamDialog(false);
+                  onOpenLogin();
+                  return;
+                }
+                setEndExamError('');
+                setExamActionPending(true);
+                const resolvedClass = endTargetClass.trim() || 'all';
+                const resolvedNote =
+                  endNote.trim() || 'Giáo viên đã kết thúc bài thi trước giờ quy định.';
+                try {
+                  await onEndExam(resolvedClass, resolvedNote);
+                  setShowEndExamDialog(false);
+                  setEndSuccessSummary({ targetClass: resolvedClass, note: resolvedNote });
+                } catch (err) {
+                  setEndExamError(
+                    err instanceof Error
+                      ? err.message
+                      : 'Không thể cập nhật trạng thái kết thúc bài thi. Vui lòng thử lại.'
+                  );
+                } finally {
+                  setExamActionPending(false);
+                }
+              }}
+              className="mt-5 space-y-4"
+            >
+              <div>
+                <label
+                  htmlFor="qr-end-target-class"
+                  className="mb-1.5 block text-xs font-medium text-slate-700"
+                >
+                  Phạm vi lớp áp dụng
+                </label>
+                <select
+                  id="qr-end-target-class"
+                  disabled={examActionPending}
+                  value={endTargetClass}
+                  onChange={(e) => setEndTargetClass(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 focus:border-emerald-700 focus:outline-none"
+                >
+                  <option value="all">Tất cả các lớp đang thi</option>
+                  {presetClass.trim() && (
+                    <option value={presetClass.trim()}>Chỉ lớp {presetClass.trim()}</option>
+                  )}
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="qr-end-exam-note"
+                  className="mb-1.5 block text-xs font-medium text-slate-700"
+                >
+                  Thông báo gửi học sinh (tùy chọn)
+                </label>
+                <input
+                  id="qr-end-exam-note"
+                  type="text"
+                  maxLength={200}
+                  disabled={examActionPending}
+                  value={endNote}
+                  onChange={(e) => setEndNote(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-emerald-700 focus:outline-none"
+                />
+              </div>
+
+              {endExamError && (
+                <p
+                  role="alert"
+                  className="flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800"
+                >
+                  <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>{endExamError}</span>
+                </p>
+              )}
+
+              <div className="flex items-center justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  disabled={examActionPending}
+                  onClick={() => setShowEndExamDialog(false)}
+                  className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={examActionPending}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-50"
+                >
+                  <StopCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{examActionPending ? 'Đang xử lý...' : 'Đồng ý'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Confirmation Notice Dialog after ending exam */}
+      {endSuccessSummary && (
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="qr-end-success-title"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-xs"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-emerald-200 bg-white p-6 shadow-xl">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
+                <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <div>
+                <h3
+                  id="qr-end-success-title"
+                  className="font-display text-lg font-bold text-slate-900"
+                >
+                  Đã kết thúc bài thi ngay
+                </h3>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                  Phạm vi áp dụng:{' '}
+                  <strong className="text-slate-900">
+                    {endSuccessSummary.targetClass === 'all'
+                      ? 'Tất cả các lớp đang thi'
+                      : `Lớp ${endSuccessSummary.targetClass}`}
+                  </strong>
+                  . Hệ thống đã tự động thu bài của các học sinh đang làm và đồng bộ điểm về Bảng
+                  điểm.
+                </p>
+              </div>
+            </div>
+            <div className="mt-5 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setEndSuccessSummary(null)}
+                className="rounded-lg bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
+              >
+                Đã hiểu
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

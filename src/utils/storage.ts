@@ -65,6 +65,14 @@ export function clearAttempts(): void {
   }
 }
 
+export function clearTimedExamRegistry(): void {
+  try {
+    localStorage.removeItem(TIMED_REGISTRY_KEY);
+  } catch {
+    // Ignore
+  }
+}
+
 export function loadTimedExamRegistry(): QuizAttempt[] {
   try {
     const raw = localStorage.getItem(TIMED_REGISTRY_KEY);
@@ -159,6 +167,14 @@ export function removeLocalSavedExam(attemptId: string): QuizAttempt[] {
     // Ignore
   }
   return updated;
+}
+
+export function clearLocalSavedExams(): void {
+  try {
+    localStorage.removeItem(SAVED_EXAMS_KEY);
+  } catch {
+    // Ignore
+  }
 }
 
 export function loadCustomQuestions(): Question[] {

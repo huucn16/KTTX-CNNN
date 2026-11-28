@@ -32,6 +32,8 @@ import {
 } from './services/accountService';
 import {
   checkIsTeacherUser,
+  clearAllCloudExamData,
+  clearPendingAttempts,
   deleteSavedExamFromArchive,
   deleteTeacherSubmission,
   dequeuePendingAttempt,
@@ -61,6 +63,8 @@ import {
 } from './types/quiz';
 import {
   clearAttempts,
+  clearLocalSavedExams,
+  clearTimedExamRegistry,
   loadAttempts,
   loadLocalSavedExams,
   loadStudentClass,
@@ -450,6 +454,7 @@ export default function App() {
     setIssuedAccounts([]);
     setShowAdminAccountsModal(false);
     setIsTeacherAuthorized(false);
+    setActiveView((prev) => (prev === 'history' || prev === 'wrong-stats' ? 'home' : prev));
   };
 
   const handleCreateIssuedAccount = async (input: {
@@ -521,8 +526,18 @@ export default function App() {
         }
       }
       await setExamEndedState(targetClass, note);
-    } catch {
-      setTeacherError('Không thể cập nhật trạng thái kết thúc bài thi. Vui lòng thử lại.');
+    } catch (err) {
+      const rawMsg = err instanceof Error ? err.message : '';
+      const isPermDenied = rawMsg.toLowerCase().includes('permission') || rawMsg.toLowerCase().includes('insufficient');
+      const currentEmail = auth.currentUser?.email?.toLowerCase() || '';
+      const message =
+        isPermDenied && currentEmail === 'tvhuu.8nn@gmail.com' && !auth.currentUser?.emailVerified
+          ? 'Tài khoản tvhuu.8nn@gmail.com chưa được xác minh email trên hệ thống. Vui lòng đăng nhập bằng Google một lần để kích hoạt quyền Admin.'
+          : isPermDenied
+          ? 'Tài khoản hiện tại chưa được cấp quyền Giáo viên hoặc Admin trên hệ thống.'
+          : 'Không thể cập nhật trạng thái kết thúc bài thi. Vui lòng thử lại.';
+      setTeacherError(message);
+      throw new Error(message);
     }
   };
 
@@ -536,8 +551,18 @@ export default function App() {
         }
       }
       await reopenExamState();
-    } catch {
-      setTeacherError('Không thể mở lại bài thi mới. Vui lòng thử lại.');
+    } catch (err) {
+      const rawMsg = err instanceof Error ? err.message : '';
+      const isPermDenied = rawMsg.toLowerCase().includes('permission') || rawMsg.toLowerCase().includes('insufficient');
+      const currentEmail = auth.currentUser?.email?.toLowerCase() || '';
+      const message =
+        isPermDenied && currentEmail === 'tvhuu.8nn@gmail.com' && !auth.currentUser?.emailVerified
+          ? 'Tài khoản tvhuu.8nn@gmail.com chưa được xác minh email trên hệ thống. Vui lòng đăng nhập bằng Google một lần để kích hoạt quyền Admin.'
+          : isPermDenied
+          ? 'Tài khoản hiện tại chưa được cấp quyền Giáo viên hoặc Admin trên hệ thống.'
+          : 'Không thể mở lại bài thi mới. Vui lòng thử lại.';
+      setTeacherError(message);
+      throw new Error(message);
     }
   };
 
@@ -750,6 +775,11 @@ export default function App() {
   };
 
   const startQuiz = (config: QuizConfig) => {
+    if (!teacherUser) {
+      setLoginError('Vui lòng đăng nhập tài khoản để thao tác trên đề kiểm tra.');
+      setShowLoginModal(true);
+      return;
+    }
     const resolvedName = (config.studentName || studentName).trim();
     const resolvedClass = (config.studentClass || studentClass).trim();
 
@@ -898,12 +928,56 @@ export default function App() {
     void syncSingleAttempt(attempt);
   };
 
-  const handleClearHistory = () => {
+  const handleClearHistory = async () => {
+    setTeacherError('');
     clearAttempts();
+    clearTimedExamRegistry();
+    clearLocalSavedExams();
+    clearPendingAttempts();
     setAttempts([]);
+    setLocalSavedExams([]);
+
+    let authorized = isTeacherAuthorized;
+    if (!authorized && auth.currentUser) {
+      authorized = await checkIsTeacherUser(auth.currentUser).catch(() => false);
+      if (authorized) {
+        setIsTeacherAuthorized(true);
+      }
+    }
+
+    if (!authorized) {
+      if (syncedAttempts.length > 0 || cloudSavedExams.length > 0) {
+        setTeacherError(
+          'Đã xóa dữ liệu trên máy này. Vui lòng đăng nhập tài khoản Giáo viên hoặc Admin để xóa toàn bộ dữ liệu bài thi đồng bộ trên hệ thống.'
+        );
+      }
+      return;
+    }
+
+    try {
+      await clearAllCloudExamData();
+      setSyncedAttempts([]);
+      setCloudSavedExams([]);
+    } catch (err) {
+      const rawMsg = err instanceof Error ? err.message : '';
+      const isPermDenied =
+        rawMsg.toLowerCase().includes('permission') ||
+        rawMsg.toLowerCase().includes('insufficient');
+      const currentEmail = auth.currentUser?.email?.toLowerCase() || '';
+      setTeacherError(
+        isPermDenied && currentEmail === 'tvhuu.8nn@gmail.com' && !auth.currentUser?.emailVerified
+          ? 'Tài khoản tvhuu.8nn@gmail.com chưa được xác minh email trên hệ thống. Vui lòng đăng nhập bằng Google một lần để xóa dữ liệu đồng bộ.'
+          : isPermDenied
+          ? 'Tài khoản hiện tại không đủ quyền xóa dữ liệu bài thi đã đồng bộ trên hệ thống.'
+          : 'Không thể xóa toàn bộ dữ liệu bài thi trên hệ thống. Vui lòng thử lại.'
+      );
+    }
   };
 
   const handleNavigate = (view: AppView) => {
+    if (!teacherUser && view !== 'home') {
+      return;
+    }
     setActiveView(view);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -1047,9 +1121,14 @@ export default function App() {
                 studentName={studentName}
                 studentClass={studentClass}
                 isTeacherAuthorized={isTeacherAuthorized}
+                isSignedIn={Boolean(teacherUser)}
                 examControl={examControl}
                 onEndExam={handleEndExam}
                 onReopenExam={handleReopenExam}
+                onOpenLogin={() => {
+                  setLoginError('');
+                  setShowLoginModal(true);
+                }}
                 onStudentNameChange={handleStudentNameChange}
                 onStudentClassChange={handleStudentClassChange}
                 onStartQuiz={startQuiz}
@@ -1091,15 +1170,16 @@ export default function App() {
             }}
             onDeleteSyncedAttempt={handleDeleteSyncedAttempt}
             onClearHistory={handleClearHistory}
-            onStartQuickQuiz={handleQuickStart15Min}
+            onStartQuickQuiz={() => handleNavigate('home')}
           />
         )}
 
         {activeView === 'wrong-stats' && (
           <WrongStatsView
-            attempts={attempts}
+            attempts={mergedAttempts}
+            syncLoading={syncLoading}
             onPracticeWrongQuestions={handlePracticeWrongQuestions}
-            onStartQuickQuiz={handleQuickStart15Min}
+            onStartQuickQuiz={() => handleNavigate('home')}
           />
         )}
 
