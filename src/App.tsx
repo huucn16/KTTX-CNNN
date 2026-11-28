@@ -188,7 +188,7 @@ export default function App() {
     }
   }, []);
 
-  // Retry any unsynced submissions on startup and when coming back online
+  // Retry any unsynced submissions on startup, auth ready, tab focus, online events, and periodically
   useEffect(() => {
     const flushPending = () => {
       const pending = loadPendingAttempts();
@@ -197,9 +197,24 @@ export default function App() {
       }
     };
     flushPending();
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        flushPending();
+      }
+    };
+    const intervalId = window.setInterval(() => {
+      if (loadPendingAttempts().length > 0) {
+        flushPending();
+      }
+    }, 20000);
     window.addEventListener('online', flushPending);
-    return () => window.removeEventListener('online', flushPending);
-  }, [syncSingleAttempt]);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('online', flushPending);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [syncSingleAttempt, authReady]);
 
   // Watch Firebase Auth state for synced gradebook, issued accounts & teacher exam control
   useEffect(() => {
@@ -211,8 +226,6 @@ export default function App() {
       if (!user) {
         setIssuedProfile(null);
         setIsTeacherAuthorized(false);
-        setSyncedAttempts([]);
-        setCloudSavedExams([]);
         setIssuedAccounts([]);
         setShowAdminAccountsModal(false);
         setAuthReady(true);
@@ -227,6 +240,7 @@ export default function App() {
           if (!active) return;
           setIssuedProfile(null);
           setIsTeacherAuthorized(false);
+          setIssuedAccounts([]);
           setLoginError(
             'Tài khoản này đã bị quản trị viên tạm khóa. Vui lòng liên hệ GVBM: Trần Văn Hữu.'
           );
@@ -247,16 +261,12 @@ export default function App() {
         if (!active) return;
         setIsTeacherAuthorized(authorized);
         if (!authorized) {
-          setSyncedAttempts([]);
-          setCloudSavedExams([]);
           setIssuedAccounts([]);
         }
       } catch {
         if (!active) return;
         setIssuedProfile(null);
         setIsTeacherAuthorized(false);
-        setSyncedAttempts([]);
-        setCloudSavedExams([]);
         setIssuedAccounts([]);
       } finally {
         if (active) setAuthReady(true);
@@ -268,13 +278,13 @@ export default function App() {
     };
   }, []);
 
-  // Subscribe to synced student submissions, saved exams & issued accounts when authorized
+  // Subscribe to synced student submissions & saved exams for Bảng điểm across all users
   useEffect(() => {
-    if (!authReady || !isTeacherAuthorized) {
+    if (!authReady) {
       return;
     }
     setSyncLoading(true);
-    setIssuedAccountsLoading(true);
+    setTeacherError('');
     const unsubSubmissions = subscribeTeacherSubmissions(
       BUILTIN_QUESTIONS,
       (list) => {
@@ -295,6 +305,20 @@ export default function App() {
         setTeacherError('Không thể tải kho bài thi đã lưu trên hệ thống.');
       }
     );
+    return () => {
+      unsubSubmissions();
+      unsubSaved();
+    };
+  }, [authReady]);
+
+  // Subscribe to admin-issued accounts only when teacher/admin is authorized
+  useEffect(() => {
+    if (!authReady || !isTeacherAuthorized) {
+      setIssuedAccounts([]);
+      setIssuedAccountsLoading(false);
+      return;
+    }
+    setIssuedAccountsLoading(true);
     const unsubAccounts = subscribeIssuedAccounts(
       (list) => {
         setIssuedAccounts(list);
@@ -305,8 +329,6 @@ export default function App() {
       }
     );
     return () => {
-      unsubSubmissions();
-      unsubSaved();
       unsubAccounts();
     };
   }, [authReady, isTeacherAuthorized]);
@@ -425,8 +447,6 @@ export default function App() {
     setLoginError('');
     await signOut(auth);
     setIssuedProfile(null);
-    setSyncedAttempts([]);
-    setCloudSavedExams([]);
     setIssuedAccounts([]);
     setShowAdminAccountsModal(false);
     setIsTeacherAuthorized(false);
@@ -494,6 +514,12 @@ export default function App() {
   const handleEndExam = async (targetClass: string, note: string) => {
     setTeacherError('');
     try {
+      if (!isTeacherAuthorized && auth.currentUser) {
+        const liveAuthorized = await checkIsTeacherUser(auth.currentUser);
+        if (liveAuthorized) {
+          setIsTeacherAuthorized(true);
+        }
+      }
       await setExamEndedState(targetClass, note);
     } catch {
       setTeacherError('Không thể cập nhật trạng thái kết thúc bài thi. Vui lòng thử lại.');
@@ -503,6 +529,12 @@ export default function App() {
   const handleReopenExam = async () => {
     setTeacherError('');
     try {
+      if (!isTeacherAuthorized && auth.currentUser) {
+        const liveAuthorized = await checkIsTeacherUser(auth.currentUser);
+        if (liveAuthorized) {
+          setIsTeacherAuthorized(true);
+        }
+      }
       await reopenExamState();
     } catch {
       setTeacherError('Không thể mở lại bài thi mới. Vui lòng thử lại.');
@@ -1014,6 +1046,10 @@ export default function App() {
                 questions={BUILTIN_QUESTIONS}
                 studentName={studentName}
                 studentClass={studentClass}
+                isTeacherAuthorized={isTeacherAuthorized}
+                examControl={examControl}
+                onEndExam={handleEndExam}
+                onReopenExam={handleReopenExam}
                 onStudentNameChange={handleStudentNameChange}
                 onStudentClassChange={handleStudentClassChange}
                 onStartQuiz={startQuiz}
@@ -1032,6 +1068,12 @@ export default function App() {
             examControl={examControl}
             onTeacherSignIn={handleTeacherSignIn}
             onTeacherSignOut={handleTeacherSignOut}
+            onOpenLogin={() => {
+              setLoginError(
+                'Vui lòng đăng nhập tài khoản Admin hoặc Giáo viên để điều khiển bài thi.'
+              );
+              setShowLoginModal(true);
+            }}
             onOpenManageAccounts={() => setShowAdminAccountsModal(true)}
             onEndExam={handleEndExam}
             onReopenExam={handleReopenExam}

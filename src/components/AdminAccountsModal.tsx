@@ -152,10 +152,10 @@ export const AdminAccountsModal: React.FC<AdminAccountsModalProps> = ({
   const handlePrefillAdminTemplate = () => {
     setFormError('');
     setDisplayName('Trần Văn Hữu');
-    setIdentifier('admin');
+    setIdentifier('tvhuu.8nn@gmail.com');
     setRole('admin');
     setStudentClass('');
-    setPassword(generateStrongPassword());
+    setPassword('');
     setShowPassword(true);
   };
 

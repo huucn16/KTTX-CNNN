@@ -1,7 +1,18 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Check, Copy, Download, GraduationCap, Play, QrCode, Shuffle, X } from 'lucide-react';
+import {
+  Check,
+  Copy,
+  Download,
+  GraduationCap,
+  Play,
+  PlayCircle,
+  QrCode,
+  Shuffle,
+  StopCircle,
+  X,
+} from 'lucide-react';
 import QRCode from 'qrcode';
-import { ShuffleMode } from '../types/quiz';
+import { ExamControlState, ShuffleMode } from '../types/quiz';
 
 export interface QrShareTarget {
   title: string;
@@ -14,6 +25,10 @@ export interface QrShareTarget {
 
 interface QrAssignModalProps {
   target: QrShareTarget | null;
+  isTeacherAuthorized?: boolean;
+  examControl?: ExamControlState | null;
+  onEndExam?: (targetClass: string, note: string) => Promise<void>;
+  onReopenExam?: () => Promise<void>;
   onClose: () => void;
 }
 
@@ -40,15 +55,24 @@ const SHUFFLE_OPTIONS: { value: ShuffleMode; label: string; hint: string }[] = [
   },
 ];
 
-export const QrAssignModal: React.FC<QrAssignModalProps> = ({ target, onClose }) => {
+export const QrAssignModal: React.FC<QrAssignModalProps> = ({
+  target,
+  isTeacherAuthorized = false,
+  examControl = null,
+  onEndExam,
+  onReopenExam,
+  onClose,
+}) => {
   const [presetClass, setPresetClass] = useState('');
   const [shuffleMode, setShuffleMode] = useState<ShuffleMode>('ca-hai');
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [copied, setCopied] = useState(false);
+  const [examActionPending, setExamActionPending] = useState(false);
 
   useEffect(() => {
     if (target) {
       setShuffleMode('ca-hai');
+      setExamActionPending(false);
     }
   }, [target]);
 
@@ -265,6 +289,63 @@ export const QrAssignModal: React.FC<QrAssignModalProps> = ({ target, onClose })
             </div>
           </div>
         </div>
+
+        {isTeacherAuthorized && (onEndExam || onReopenExam) && (
+          <div className="flex flex-col gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="text-xs text-slate-700">
+              <p className="font-semibold text-slate-900">
+                Điều khiển phiên thi trực tuyến
+              </p>
+              <p className="mt-0.5 text-[11px] text-slate-600">
+                {examControl?.status === 'ended'
+                  ? `Đang tạm kết thúc (${examControl.targetClass === 'all' ? 'Tất cả lớp' : `Lớp ${examControl.targetClass}`}).`
+                  : `Thu bài ngay lập tức đối với ${presetClass.trim() ? `lớp ${presetClass.trim()}` : 'tất cả các lớp đang thi'}.`}
+              </p>
+            </div>
+            {examControl?.status === 'ended' ? (
+              onReopenExam && (
+                <button
+                  type="button"
+                  disabled={examActionPending}
+                  onClick={async () => {
+                    setExamActionPending(true);
+                    try {
+                      await onReopenExam();
+                    } finally {
+                      setExamActionPending(false);
+                    }
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-sky-700 px-3 py-2 text-xs font-semibold text-white whitespace-nowrap shrink-0 hover:bg-sky-800 disabled:opacity-50 transition-colors"
+                >
+                  <PlayCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{examActionPending ? 'Đang mở lại...' : 'Mở lại bài thi mới'}</span>
+                </button>
+              )
+            ) : (
+              onEndExam && (
+                <button
+                  type="button"
+                  disabled={examActionPending}
+                  onClick={async () => {
+                    setExamActionPending(true);
+                    try {
+                      await onEndExam(
+                        presetClass.trim() || 'all',
+                        'Giáo viên đã kết thúc bài thi trước giờ quy định.'
+                      );
+                    } finally {
+                      setExamActionPending(false);
+                    }
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-rose-600 px-3 py-2 text-xs font-semibold text-white whitespace-nowrap shrink-0 hover:bg-rose-700 disabled:opacity-50 transition-colors"
+                >
+                  <StopCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{examActionPending ? 'Đang kết thúc...' : 'Kết thúc ngay'}</span>
+                </button>
+              )
+            )}
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-4">
           <button

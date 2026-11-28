@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { TEXTBOOKS, TOPICS } from '../data/questions';
 import {
+  ExamControlState,
   GradeLevel,
   Question,
   QuizConfig,
@@ -25,6 +26,10 @@ interface HomeDashboardProps {
   studentName: string;
   studentClass: string;
   completedTimedTitles?: string[];
+  isTeacherAuthorized?: boolean;
+  examControl?: ExamControlState | null;
+  onEndExam?: (targetClass: string, note: string) => Promise<void>;
+  onReopenExam?: () => Promise<void>;
   onStudentNameChange: (name: string) => void;
   onStudentClassChange: (studentClass: string) => void;
   onStartQuiz: (config: QuizConfig) => void;
@@ -63,6 +68,10 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   studentName,
   studentClass,
   completedTimedTitles = [],
+  isTeacherAuthorized = false,
+  examControl = null,
+  onEndExam,
+  onReopenExam,
   onStudentNameChange,
   onStudentClassChange,
   onStartQuiz,
@@ -567,7 +576,14 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
         </div>
       </section>
 
-      <QrAssignModal target={qrTarget} onClose={() => setQrTarget(null)} />
+      <QrAssignModal
+        target={qrTarget}
+        isTeacherAuthorized={isTeacherAuthorized}
+        examControl={examControl}
+        onEndExam={onEndExam}
+        onReopenExam={onReopenExam}
+        onClose={() => setQrTarget(null)}
+      />
     </main>
   );
 };

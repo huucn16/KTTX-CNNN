@@ -41,11 +41,15 @@ export const Header: React.FC<HeaderProps> = ({
     user?.email?.split('@')[0] ||
     'Tài khoản';
 
+  const normalizedEmail = user?.email?.toLowerCase() || '';
   const isPrimaryAdminEmail =
-    user?.email?.toLowerCase() === 'huucn16@gmail.com' && Boolean(user?.emailVerified);
+    Boolean(user?.emailVerified) &&
+    (normalizedEmail === 'tvhuu.8nn@gmail.com' || normalizedEmail === 'huucn16@gmail.com');
 
   const roleLabel = isTeacherAuthorized
-    ? issuedProfile?.role === 'admin' || isPrimaryAdminEmail
+    ? issuedProfile?.role === 'admin' ||
+      isPrimaryAdminEmail ||
+      normalizedEmail === 'tvhuu.8nn@gmail.com'
       ? 'Admin'
       : 'Giáo viên'
     : issuedProfile?.studentClass

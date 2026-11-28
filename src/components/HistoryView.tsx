@@ -33,6 +33,7 @@ interface HistoryViewProps {
   examControl: ExamControlState | null;
   onTeacherSignIn: () => Promise<boolean>;
   onTeacherSignOut: () => Promise<void>;
+  onOpenLogin?: () => void;
   onOpenManageAccounts?: () => void;
   onEndExam: (targetClass: string, note: string) => Promise<void>;
   onReopenExam: () => Promise<void>;
@@ -64,6 +65,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
   examControl,
   onTeacherSignIn,
   onTeacherSignOut,
+  onOpenLogin,
   onOpenManageAccounts,
   onEndExam,
   onReopenExam,
@@ -163,12 +165,22 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
 
   const handleConfirmEndExam = async (e: React.FormEvent) => {
     e.preventDefault();
-    setExamActionPending(true);
-    try {
-      if (!isTeacherAuthorized) {
+    if (!isTeacherAuthorized) {
+      if (onOpenLogin) {
+        setShowEndExamModal(false);
+        onOpenLogin();
+        return;
+      }
+      setExamActionPending(true);
+      try {
         const ok = await onTeacherSignIn();
         if (!ok) return;
+      } finally {
+        setExamActionPending(false);
       }
+    }
+    setExamActionPending(true);
+    try {
       await onEndExam(endTargetClass, endNote);
       setShowEndExamModal(false);
     } finally {
@@ -177,12 +189,21 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
   };
 
   const handleReopenExamClick = async () => {
-    setExamActionPending(true);
-    try {
-      if (!isTeacherAuthorized) {
+    if (!isTeacherAuthorized) {
+      if (onOpenLogin) {
+        onOpenLogin();
+        return;
+      }
+      setExamActionPending(true);
+      try {
         const ok = await onTeacherSignIn();
         if (!ok) return;
+      } finally {
+        setExamActionPending(false);
       }
+    }
+    setExamActionPending(true);
+    try {
       await onReopenExam();
     } finally {
       setExamActionPending(false);
@@ -277,7 +298,11 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
             <div className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-900">
               <CloudCheck className="h-3.5 w-3.5 text-emerald-700" aria-hidden="true" />
               <span>
-                {syncLoading ? 'Đang tải bảng điểm...' : 'Cập nhật theo thời gian thật'}
+                {syncLoading
+                  ? 'Đang tải bảng điểm...'
+                  : teacherUser
+                  ? `${teacherUser.displayName || teacherUser.email || 'Tài khoản'} · Đồng bộ thời gian thật`
+                  : 'Cập nhật theo thời gian thật'}
               </span>
             </div>
           )}
@@ -885,10 +910,10 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
               </div>
 
               {!isTeacherAuthorized && (
-                <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
+                <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900">
                   {teacherUser
-                    ? `Tài khoản ${teacherUser.email} chưa có quyền giáo viên. Bấm xác nhận để đổi sang tài khoản Google giáo viên.`
-                    : 'Chỉ giáo viên được phép kết thúc bài thi. Hệ thống sẽ mở đăng nhập Google khi bạn xác nhận.'}
+                    ? `Tài khoản hiện tại (${teacherUser.displayName || teacherUser.email}) chưa có quyền Giáo viên/Admin. Bấm bên dưới để đổi sang tài khoản Giáo viên hoặc Admin.`
+                    : 'Chỉ tài khoản Giáo viên hoặc Admin được phép kết thúc bài thi. Vui lòng đăng nhập khi xác nhận.'}
                 </p>
               )}
 
@@ -911,7 +936,9 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                       ? 'Đang xử lý...'
                       : isTeacherAuthorized
                       ? 'Xác nhận kết thúc bài thi'
-                      : 'Đăng nhập GV & Kết thúc bài thi'}
+                      : teacherUser
+                      ? 'Đổi tài khoản GV / Admin'
+                      : 'Đăng nhập & Kết thúc bài thi'}
                   </span>
                 </button>
               </div>

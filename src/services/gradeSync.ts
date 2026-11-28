@@ -26,7 +26,8 @@ import {
 } from '../types/quiz';
 import { buildTimedAttemptKey } from '../utils/storage';
 
-export const PRIMARY_TEACHER_EMAIL = 'huucn16@gmail.com';
+export const PRIMARY_TEACHER_EMAIL = 'tvhuu.8nn@gmail.com';
+export const PRIMARY_TEACHER_EMAILS = ['tvhuu.8nn@gmail.com', 'huucn16@gmail.com'] as const;
 const PENDING_SYNC_KEY = 'agri_quiz_pending_sync_v1';
 
 interface SubmissionPayload {
@@ -57,32 +58,75 @@ function sanitizeId(raw: string): string {
   return cleaned.length >= 4 ? cleaned : `att-${Date.now()}`;
 }
 
+const VALID_GRADES = new Set<GradeLevel | 'all'>([
+  'Công nghệ 10',
+  'Công nghệ 11',
+  'Công nghệ 12',
+  'all',
+]);
+
+const VALID_SUBMIT_REASONS = new Set<SubmitReason>([
+  'manual',
+  'timeout',
+  'auto-leave',
+  'teacher-ended',
+]);
+
+function sanitizeIsoTimestamp(raw: string | undefined, fallback: string): string {
+  const trimmed = (raw || '').trim().slice(0, 40);
+  return trimmed.length >= 10 ? trimmed : fallback;
+}
+
 export function attemptToSubmissionPayload(
   attempt: QuizAttempt,
   builtinQuestions: Question[]
 ): SubmissionPayload {
   const questionById = new Map(builtinQuestions.map((q) => [q.id, q]));
   const boundedQuestions = attempt.questions.slice(0, 100);
-  const questionIds = boundedQuestions.map((q) => q.id);
+  const questionIds = boundedQuestions.map((q) => q.id).filter((id) => typeof id === 'string' && id.length > 0);
 
-  const selectedIndices = boundedQuestions.map((q) => {
-    const pickedIdx = attempt.answers[q.id];
-    if (pickedIdx === null || pickedIdx === undefined) return -1;
-    const pickedText = q.options[pickedIdx];
-    const orig = questionById.get(q.id);
-    if (!orig || !pickedText) {
-      return typeof pickedIdx === 'number' && pickedIdx >= 0 && pickedIdx <= 3 ? pickedIdx : -1;
-    }
-    const canonicalIdx = orig.options.indexOf(pickedText);
-    return canonicalIdx >= 0 ? canonicalIdx : -1;
-  });
+  const selectedIndices = boundedQuestions
+    .slice(0, questionIds.length)
+    .map((q) => {
+      const pickedIdx = attempt.answers[q.id];
+      if (pickedIdx === null || pickedIdx === undefined) return -1;
+      const intIdx =
+        typeof pickedIdx === 'number' && Number.isFinite(pickedIdx) ? Math.trunc(pickedIdx) : -1;
+      const pickedText = intIdx >= 0 ? q.options[intIdx] : undefined;
+      const orig = questionById.get(q.id);
+      if (!orig || !pickedText) {
+        return intIdx >= 0 && intIdx <= 3 ? intIdx : -1;
+      }
+      const canonicalIdx = orig.options.indexOf(pickedText);
+      return canonicalIdx >= 0 && canonicalIdx <= 3 ? canonicalIdx : -1;
+    });
 
+  const filteredTopics = (attempt.topicIds || []).filter(
+    (id): id is TopicId => typeof id === 'string' && id.trim().length > 0
+  );
   const safeTopicIds = (
-    attempt.topicIds.length > 0 ? attempt.topicIds : (['cn10-c1'] as TopicId[])
+    filteredTopics.length > 0 ? filteredTopics : (['cn10-c1'] as TopicId[])
   ).slice(0, 30);
 
   const totalCount = Math.max(1, questionIds.length);
-  const correctCount = Math.max(0, Math.min(totalCount, Math.round(attempt.correctCount)));
+  const rawCorrect = Number.isFinite(attempt.correctCount) ? Math.round(attempt.correctCount) : 0;
+  const correctCount = Math.max(0, Math.min(totalCount, rawCorrect));
+
+  const rawDurationUsed = Number.isFinite(attempt.durationUsedSeconds)
+    ? Math.round(attempt.durationUsedSeconds)
+    : 0;
+  const rawDurationLimit = Number.isFinite(attempt.durationLimitSeconds)
+    ? Math.round(attempt.durationLimitSeconds)
+    : 0;
+  const rawScore10 = Number.isFinite(attempt.score10) ? attempt.score10 : 0;
+  const rawWarnings = Number.isFinite(attempt.leaveWarnings) ? Math.round(attempt.leaveWarnings!) : 0;
+
+  const safeGrade: GradeLevel | 'all' = VALID_GRADES.has(attempt.grade) ? attempt.grade : 'all';
+  const safeReason: SubmitReason =
+    attempt.submitReason && VALID_SUBMIT_REASONS.has(attempt.submitReason)
+      ? attempt.submitReason
+      : 'manual';
+  const nowIso = new Date().toISOString();
 
   return {
     id: sanitizeId(attempt.id),
@@ -90,20 +134,22 @@ export function attemptToSubmissionPayload(
     studentName: (attempt.studentName || 'Học sinh').trim().slice(0, 100) || 'Học sinh',
     studentClass: (attempt.studentClass || 'Chưa rõ').trim().slice(0, 30) || 'Chưa rõ',
     mode: attempt.mode === 'practice' ? 'practice' : 'timed',
-    grade: attempt.grade || 'all',
+    grade: safeGrade,
     topicIds: safeTopicIds,
-    startedAt: (attempt.startedAt || new Date().toISOString()).slice(0, 40),
-    completedAt: (attempt.completedAt || new Date().toISOString()).slice(0, 40),
-    durationUsedSeconds: Math.max(0, Math.min(7200, Math.round(attempt.durationUsedSeconds || 0))),
-    durationLimitSeconds: Math.max(0, Math.min(7200, Math.round(attempt.durationLimitSeconds || 0))),
+    startedAt: sanitizeIsoTimestamp(attempt.startedAt, nowIso),
+    completedAt: sanitizeIsoTimestamp(attempt.completedAt, nowIso),
+    durationUsedSeconds: Math.max(0, Math.min(7200, rawDurationUsed)),
+    durationLimitSeconds: Math.max(0, Math.min(7200, rawDurationLimit)),
     questionIds,
     selectedIndices,
-    flaggedIds: (attempt.flaggedIds || []).slice(0, 100),
+    flaggedIds: (attempt.flaggedIds || [])
+      .filter((id): id is string => typeof id === 'string' && id.length > 0)
+      .slice(0, 100),
     correctCount,
     totalCount,
-    score10: Math.max(0, Math.min(10, Math.round((attempt.score10 || 0) * 10) / 10)),
-    leaveWarnings: Math.max(0, Math.min(100, Math.round(attempt.leaveWarnings ?? 0))),
-    submitReason: attempt.submitReason ?? 'manual',
+    score10: Math.max(0, Math.min(10, Math.round(rawScore10 * 10) / 10)),
+    leaveWarnings: Math.max(0, Math.min(100, rawWarnings)),
+    submitReason: safeReason,
     createdAt: serverTimestamp(),
   };
 }
@@ -218,21 +264,30 @@ export function loadPendingAttempts(): QuizAttempt[] {
 
 export async function checkIsTeacherUser(user: User | null): Promise<boolean> {
   if (!user) return false;
-  if (user.emailVerified && user.email?.toLowerCase() === PRIMARY_TEACHER_EMAIL) {
+  const normalizedEmail = user.email?.toLowerCase() || '';
+  if (
+    user.emailVerified &&
+    PRIMARY_TEACHER_EMAILS.includes(normalizedEmail as (typeof PRIMARY_TEACHER_EMAILS)[number])
+  ) {
     return true;
   }
   const adminPath = `admins/${user.uid}`;
   try {
     const snap = await getDoc(doc(db, 'admins', user.uid));
     if (!snap.exists()) return false;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, adminPath);
+  }
+
+  try {
     const issuedSnap = await getDoc(doc(db, 'issuedAccounts', user.uid));
     if (issuedSnap.exists() && issuedSnap.data().active === false) {
       return false;
     }
-    return true;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.GET, adminPath);
+  } catch {
+    // If issuedAccounts lookup is temporarily unavailable, /admins/{uid} already verified teacher access
   }
+  return true;
 }
 
 export function subscribeTeacherSubmissions(

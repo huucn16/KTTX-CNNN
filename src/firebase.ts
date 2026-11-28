@@ -88,9 +88,17 @@ export async function setOrUpdateOwnPassword(newPassword: string): Promise<void>
         ? String((error as { code?: unknown }).code || '')
         : '';
     if (code === 'auth/requires-recent-login') {
-      await reauthenticateWithPopup(currentUser, googleProvider);
-      await applyPassword();
-      return;
+      const hasGoogleProvider = currentUser.providerData.some(
+        (p) => p.providerId === 'google.com'
+      );
+      if (hasGoogleProvider) {
+        await reauthenticateWithPopup(currentUser, googleProvider);
+        await applyPassword();
+        return;
+      }
+      throw new Error(
+        'Phiên đăng nhập đã cũ. Vui lòng đăng xuất rồi đăng nhập lại trước khi đổi mật khẩu.'
+      );
     }
     throw error;
   }

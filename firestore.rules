@@ -22,7 +22,8 @@ service cloud.firestore {
     function isPrimaryAdmin() {
       return isSignedIn()
         && request.auth.token.email_verified == true
-        && request.auth.token.email == 'huucn16@gmail.com';
+        && (request.auth.token.email == 'tvhuu.8nn@gmail.com'
+          || request.auth.token.email == 'huucn16@gmail.com');
     }
 
     function isAdmin() {

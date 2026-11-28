@@ -141,7 +141,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({
               disabled={isBusy}
               value={identifier}
               onChange={(e) => setIdentifier(e.target.value)}
-              placeholder="Ví dụ: hs11a2_01 hoặc gv01@truong.edu.vn"
+              placeholder="Ví dụ: tvhuu.8nn@gmail.com hoặc tên đăng nhập được cấp"
               className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-700/15 disabled:bg-slate-50"
             />
           </div>
@@ -236,9 +236,10 @@ export const LoginModal: React.FC<LoginModalProps> = ({
           </button>
 
           <p className="pt-1 text-center text-[11px] leading-relaxed text-slate-500">
-            Admin chưa có mật khẩu có thể đăng nhập bằng Google rồi mở mục{' '}
-            <strong className="font-semibold text-slate-700">Cấp tài khoản</strong> để đặt mật khẩu
-            Admin. Học sinh mở link hoặc mã QR không cần đăng nhập.
+            Admin (<strong className="font-semibold text-slate-700">tvhuu.8nn@gmail.com</strong>)
+            chưa đặt mật khẩu có thể đăng nhập bằng Google rồi vào mục{' '}
+            <strong className="font-semibold text-slate-700">Cấp tài khoản</strong> để thiết lập
+            mật khẩu đăng nhập. Học sinh mở link hoặc mã QR không cần đăng nhập.
           </p>
         </div>
       </div>
